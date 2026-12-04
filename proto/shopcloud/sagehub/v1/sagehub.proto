@@ -271,7 +271,6 @@ service SageHubService {
     // Address
     rpc GetAddress(GetAddressRequest) returns (GetAddressResponse);
     rpc ListAddresses(ListAddressesRequest) returns (ListAddressesResponse);
-    rpc CreateAddress(CreateAddressRequest) returns (CreateAddressResponse);
     rpc UpdateAddress(UpdateAddressRequest) returns (UpdateAddressResponse);
 
     // Events
@@ -1046,58 +1045,6 @@ message ListAddressesResponse {
     int32 page_size = 2;
     repeated Address items = 3;
     repeated string queries = 4;
-}
-
-message CreateAddressRequest {
-    int32 mandant = 1;
-    string by_user = 2;
-
-    string kategorie = 3;                   
-    string matchcode = 4;                   
-    string anrede = 5;                      
-    string name1 = 6;                       
-    string name2 = 7;                       
-    string liefer_zusatz = 8;               
-    string liefer_strasse = 9;              
-    string liefer_land = 10;                
-    string liefer_plz = 11;                 
-    string liefer_ort = 12;                 
-    string post_zusatz = 13;                
-    string post_strasse = 14;               
-    string post_land = 15;                  
-    string post_plz = 16;                   
-    string post_ort = 17;                   
-    string ansprache = 18;                  
-    string telefon = 19;                    
-    string telefax = 20;                    
-    string mobilfunk = 21;                  
-    string email = 22;                      
-    string homepage = 23;                   
-    string memo = 24;                       
-    string sprache = 25;                    
-    string erstkontakt = 26;                
-    string gruppe = 27;                     
-    string a1_besteuerung = 28;             
-    string auswertungskennzeichen = 29;     
-    string referenz = 30;                   
-    bool aktiv = 31;                        
-    string abladestelle = 32;               
-    string werkschluessel = 33;             
-    string user_ebay_user_id = 35;          
-    string user_meinpaket_customer_id = 36; 
-    string user_geburtsdatum = 37;          
-    string user_liefer_state_or_province = 38; 
-    string user_post_state_or_province = 39; 
-    string sonderfunktion = 40; 
-    
-    CreateMask create_mask = 41;
-}
-
-message CreateAddressResponse {
-    bool is_success = 1;
-    repeated string queries = 2;
-    // Vergebene Adressnummer (KHKAdressen.Adresse), direkt nutzbar fuer GetAddress/UpdateAddress.
-    string id = 3;
 }
 
 message UpdateAddressRequest {
