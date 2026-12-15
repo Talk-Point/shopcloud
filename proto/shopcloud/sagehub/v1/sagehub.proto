@@ -271,7 +271,6 @@ service SageHubService {
     // Address
     rpc GetAddress(GetAddressRequest) returns (GetAddressResponse);
     rpc ListAddresses(ListAddressesRequest) returns (ListAddressesResponse);
-    rpc CreateAddress(CreateAddressRequest) returns (CreateAddressResponse);
     rpc UpdateAddress(UpdateAddressRequest) returns (UpdateAddressResponse);
 
     // Events
@@ -347,6 +346,11 @@ service SageHubService {
     rpc GetVKBelegsWhatsUp(GetVKBelegsWhatsUpRequest) returns (GetVKBelegsWhatsUpResponse);
     // VKBelegOpenPicks
     rpc ListVKBelegOpenPicks(ListVKBelegOpenPicksRequest) returns (ListVKBelegOpenPicksResponse);
+    // Komm-Status (Cockpit-V1 /komm-status, IT#17730) - drei getrennte RPCs, damit das
+    // Frontend sie parallel ruft und eine langsame Query die anderen nicht mitreisst
+    rpc GetCommissionCanPick(GetCommissionCanPickRequest) returns (GetCommissionCanPickResponse);
+    rpc GetCommissionOpenPicks(GetCommissionOpenPicksRequest) returns (GetCommissionOpenPicksResponse);
+    rpc GetCommissionStats(GetCommissionStatsRequest) returns (GetCommissionStatsResponse);
     // VKBelegLineItemsOpens
     rpc ListVKBelegLineItemsOpens(ListVKBelegLineItemsOpensRequest) returns (ListVKBelegLineItemsOpensResponse);
     // VKBeleg Close Operations
@@ -488,7 +492,10 @@ service SageHubService {
     // Stock — Oversold items (IT#15121)
     rpc ListOversoldItems(ListOversoldItemsRequest) returns (ListOversoldItemsResponse);
 
-    // VKBeleg Create (Order) — create a VKBeleg directly in Sage ERP via XML API
+    // VKBeleg Create (Order) — create a VKBeleg directly in Sage ERP via XML API.
+    // Kein Doppel-Schutz: der Sage-Importer dedupliziert nicht, der Aufrufer sucht vorher per FindVKBelegeByReference.
+    // Fehler nach dem Senden (IT#17717): failed_precondition = von Sage abgelehnt, nichts angelegt;
+    // internal = Ausgang unklar, Auftrag kann angelegt sein, nicht erneut senden.
     rpc CreateOrder(CreateOrderRequest) returns (CreateOrderResponse);
 
     // Ankauf-Beleg (Spec 010, IT#17330): Bausteine + Orchestrator
@@ -1038,58 +1045,6 @@ message ListAddressesResponse {
     int32 page_size = 2;
     repeated Address items = 3;
     repeated string queries = 4;
-}
-
-message CreateAddressRequest {
-    int32 mandant = 1;
-    string by_user = 2;
-
-    string kategorie = 3;                   
-    string matchcode = 4;                   
-    string anrede = 5;                      
-    string name1 = 6;                       
-    string name2 = 7;                       
-    string liefer_zusatz = 8;               
-    string liefer_strasse = 9;              
-    string liefer_land = 10;                
-    string liefer_plz = 11;                 
-    string liefer_ort = 12;                 
-    string post_zusatz = 13;                
-    string post_strasse = 14;               
-    string post_land = 15;                  
-    string post_plz = 16;                   
-    string post_ort = 17;                   
-    string ansprache = 18;                  
-    string telefon = 19;                    
-    string telefax = 20;                    
-    string mobilfunk = 21;                  
-    string email = 22;                      
-    string homepage = 23;                   
-    string memo = 24;                       
-    string sprache = 25;                    
-    string erstkontakt = 26;                
-    string gruppe = 27;                     
-    string a1_besteuerung = 28;             
-    string auswertungskennzeichen = 29;     
-    string referenz = 30;                   
-    bool aktiv = 31;                        
-    string abladestelle = 32;               
-    string werkschluessel = 33;             
-    string user_ebay_user_id = 35;          
-    string user_meinpaket_customer_id = 36; 
-    string user_geburtsdatum = 37;          
-    string user_liefer_state_or_province = 38; 
-    string user_post_state_or_province = 39; 
-    string sonderfunktion = 40; 
-    
-    CreateMask create_mask = 41;
-}
-
-message CreateAddressResponse {
-    bool is_success = 1;
-    repeated string queries = 2;
-    // Vergebene Adressnummer (KHKAdressen.Adresse), direkt nutzbar fuer GetAddress/UpdateAddress.
-    string id = 3;
 }
 
 message UpdateAddressRequest {
@@ -5537,7 +5492,7 @@ message CreateOrderLineItem {
 }
 
 message CreateOrderRequest {
-    int32  mandant               = 1;
+    int32  mandant               = 1;   // 0 = 1; nur Mandant 1, sonst InvalidArgument
     string order_id              = 2;   // → <OrderID> in XML
     string reseller_customer_id  = 3;   // → <ResellerCustomerID> in XML
     string email                 = 4;
@@ -6369,4 +6324,79 @@ message GetVorgangPaymentStatusResponse {
     bool   erledigt   = 36;
 
     repeated string queries = 40;
+}
+
+// Komm-Status (IT#17730)
+
+message GetCommissionCanPickRequest {
+    int32 mandant = 1;
+    bool debug = 2;
+}
+
+message CommissionCanPickItem {
+    string lagerkennung = 1; // leer = kein eindeutiger Lagerplatz
+    int32 total = 2;         // Anzahl Vorgaenge
+}
+
+message GetCommissionCanPickResponse {
+    repeated CommissionCanPickItem items = 1;
+    int32 total = 2;
+    string stichtag = 3; // yyyy-MM-dd (morgen, Europe/Berlin): Belegdatum/Liefertermin < stichtag
+    repeated string queries = 4;
+}
+
+message GetCommissionOpenPicksRequest {
+    int32 mandant = 1;
+    bool debug = 2;
+}
+
+message CommissionOpenPickItem {
+    string date = 1; // yyyy-MM-dd, Datum der Pickliste
+    string versand = 2;
+    int32 total = 3;
+}
+
+message GetCommissionOpenPicksResponse {
+    repeated CommissionOpenPickItem items = 1;
+    int32 total = 2;
+    repeated string queries = 3;
+}
+
+message GetCommissionStatsRequest {
+    int32 mandant = 1;
+    TimeRange range = 2; // leer = heute (Europe/Berlin), max. 31 Tage
+    bool debug = 3;
+}
+
+message CommissionVersandCount {
+    string versand = 1;
+    int32 total = 2;
+}
+
+message CommissionUserStat {
+    string username = 1;
+    int32 total = 2;
+    repeated CommissionVersandCount by_versand = 3;
+    google.protobuf.Timestamp first = 4;
+    google.protobuf.Timestamp last = 5;
+}
+
+message CommissionHourCount {
+    int32 hour = 1; // 0-23
+    int32 total = 2;
+}
+
+message CommissionHourSeries {
+    string belegart = 1; // Kommissionierauftrag | Kommissionierrechnung
+    repeated CommissionHourCount hours = 2; // immer 24 Eintraege
+}
+
+message GetCommissionStatsResponse {
+    repeated CommissionUserStat by_user = 1;
+    int32 total = 2;
+    repeated CommissionHourSeries per_hour = 3;
+    // Ø Kommissionierrechnungen je Stunde ueber die letzten 30 Tage (INT-Durchschnitt wie Cockpit V1)
+    repeated CommissionHourCount per_hour_avg_30d = 4;
+    TimeRange range = 5;
+    repeated string queries = 6;
 }
