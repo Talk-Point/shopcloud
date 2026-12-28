@@ -273,6 +273,14 @@ service SageHubService {
     rpc ListAddresses(ListAddressesRequest) returns (ListAddressesResponse);
     rpc UpdateAddress(UpdateAddressRequest) returns (UpdateAddressResponse);
 
+    // Customer
+    // E-Rechnung (ZUGFeRD) je Kunde ohne Sage-Codes (IT#17943)
+    rpc GetCustomerZugferdStatus(GetCustomerZugferdStatusRequest) returns (GetCustomerZugferdStatusResponse);
+    rpc EnableCustomerZugferd(EnableCustomerZugferdRequest) returns (EnableCustomerZugferdResponse);
+    rpc DisableCustomerZugferd(DisableCustomerZugferdRequest) returns (DisableCustomerZugferdResponse);
+    // Explizite Variante mit den Sage-Codes: schreibt nur die E-Rechnungs-Felder (KHKKontokorrent, KtoArt D), Scope write
+    rpc UpdateCustomer(UpdateCustomerRequest) returns (UpdateCustomerResponse);
+
     // Events
     rpc GetEvent(GetEventRequest) returns (GetEventResponse);
     rpc DeleteEvent(DeleteEventRequest) returns (DeleteEventResponse);
@@ -1096,6 +1104,87 @@ message UpdateAddressRequest {
 message UpdateAddressResponse {
     bool is_success = 1;
     repeated string queries = 2;
+}
+
+enum CustomerZugferdStatus {
+    CUSTOMER_ZUGFERD_STATUS_UNSPECIFIED = 0; // unbekannter Code in Sage
+    CUSTOMER_ZUGFERD_STATUS_DISABLED = 1;    // keine E-Rechnung (ERechnungTyp 0)
+    CUSTOMER_ZUGFERD_STATUS_ENABLED = 2;     // ZUGFeRD 2.1.1 (210)
+    CUSTOMER_ZUGFERD_STATUS_LEGACY = 3;      // ZUGFeRD 1.0 (100), veraltet
+    CUSTOMER_ZUGFERD_STATUS_XRECHNUNG = 4;   // XRechnung fuer Behoerden (1000)
+}
+
+message CustomerZugferd {
+    string kundennummer = 1;
+    string matchcode = 2;
+    CustomerZugferdStatus status = 3;
+}
+
+message GetCustomerZugferdStatusRequest {
+    int32 mandant = 1;
+    string kundennummer = 2;      // genau eins von kundennummer oder email
+    string email = 3;             // exakte Adresse, Gross-/Kleinschreibung egal
+}
+
+message GetCustomerZugferdStatusResponse {
+    CustomerZugferdStatus status = 1;       // nur gesetzt, wenn genau ein Kunde passt
+    repeated CustomerZugferd customers = 2; // alle Treffer, eine email kann zu mehreren Kunden gehoeren (max. 100)
+}
+
+// Schaltet auf ZUGFeRD 2.1.1. XRechnung-Kunden und unbekannte Codes werden mit failed_precondition abgelehnt.
+// Passt eine email auf mehrere Kunden, wird nichts geschrieben (failed_precondition mit den Kundennummern).
+message EnableCustomerZugferdRequest {
+    int32 mandant = 1;
+    string kundennummer = 2;      // genau eins von kundennummer oder email
+    string by_user = 3;
+    string email = 4;
+}
+
+message EnableCustomerZugferdResponse {
+    CustomerZugferdStatus status_before = 1;
+    CustomerZugferdStatus status = 2;
+    string kundennummer = 3;
+}
+
+// Schaltet die E-Rechnung aus. XRechnung-Kunden und unbekannte Codes werden mit failed_precondition abgelehnt.
+// Passt eine email auf mehrere Kunden, wird nichts geschrieben (failed_precondition mit den Kundennummern).
+message DisableCustomerZugferdRequest {
+    int32 mandant = 1;
+    string kundennummer = 2;      // genau eins von kundennummer oder email
+    string by_user = 3;
+    string email = 4;
+}
+
+message DisableCustomerZugferdResponse {
+    CustomerZugferdStatus status_before = 1;
+    CustomerZugferdStatus status = 2;
+    string kundennummer = 3;
+}
+
+// E-Rechnungs-Einstellungen eines Kunden, wie sie in KHKKontokorrent stehen.
+message CustomerERechnung {
+    int32 erechnung_typ = 1;      // 0 = aus, 100 = ZUGFeRD 1.0, 210 = ZUGFeRD 2.1.1, 1000 = XRechnung
+    int32 erechnung_ausgabe = 2;  // 0 = nicht gesetzt (NULL)
+    string leitweg_id = 3;        // leer = nicht gesetzt (NULL)
+}
+
+message UpdateCustomerRequest {
+    int32 mandant = 1;
+    string kundennummer = 2;      // KHKKontokorrent.Kto
+    string by_user = 3;
+    // Pflicht. Erlaubt: erechnung_typ, erechnung_ausgabe, leitweg_id
+    UpdateMask update_mask = 4;
+    int32 erechnung_typ = 5;      // 0 = aus, 210 = ZUGFeRD 2.1.1, 1000 = XRechnung (braucht leitweg_id)
+    int32 erechnung_ausgabe = 6;  // 0 = leeren (NULL), 1 oder 12
+    string leitweg_id = 7;        // leer = leeren (NULL), max. 46 Zeichen
+    bool debug = 8;
+}
+
+message UpdateCustomerResponse {
+    bool is_success = 1;
+    CustomerERechnung before = 2; // Stand vor dem Schreiben; ZUGFeRD 1.0 (100) laesst sich nur in Sage wiederherstellen
+    CustomerERechnung after = 3;  // nach dem Schreiben aus Sage zurueckgelesen
+    repeated string queries = 4;  // nur mit debug
 }
 
 message Article {
@@ -5550,6 +5639,7 @@ message VKBelegByReference {
     string kundengruppe     = 10;
     string belegdatum       = 11;
     repeated VKBelegByReferencePosition positions = 12;
+    string kundennummer     = 13;  // A0Empfaenger, die Sage-Kundennummer des Belegs
 }
 
 message FindVKBelegeByReferenceResponse {
