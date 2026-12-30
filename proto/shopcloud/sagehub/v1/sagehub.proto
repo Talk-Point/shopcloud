@@ -406,6 +406,9 @@ service SageHubService {
     rpc DisableShopArticle(DisableShopArticleRequest) returns (DisableShopArticleResponse);
     rpc SetArticleContentStatus(SetArticleContentStatusRequest) returns (SetArticleContentStatusResponse);
     rpc UpdateArticle(UpdateArticleRequest) returns (UpdateArticleResponse);
+    // Zulieferer-Bestand fuer einen oder viele Artikel setzen und den Shop-Bestand
+    // nachziehen (IT#18271, ersetzt PUT /products/supplier-qtys im Sage-Gateway)
+    rpc UpdateSupplierStocks(UpdateSupplierStocksRequest) returns (UpdateSupplierStocksResponse);
     // Steuerklassen-Katalog fuer die Artikelpflege (IT#11656)
     rpc ListSteuerklassen(ListSteuerklassenRequest) returns (ListSteuerklassenResponse);
     rpc ListArticleRanks(ListArticleRanksRequest) returns (ListArticleRanksResponse);
@@ -2443,6 +2446,7 @@ message UpdateArticleRequest {
     double user_preisermittlungszuschlag = 15;
     string user_zulieferercode = 16;
     string user_zuliefererartikelnummer = 17;
+    // Zieht den Shop-Bestand nicht nach - dafuer UpdateSupplierStocks nutzen.
     double user_zuliefererbestand = 18;
     double laenge = 19;
     double breite = 20;
@@ -6489,4 +6493,43 @@ message GetCommissionStatsResponse {
     repeated CommissionHourCount per_hour_avg_30d = 4;
     TimeRange range = 5;
     repeated string queries = 6;
+}
+
+message UpdateSupplierStockItem {
+    string artikelnummer = 1;
+    // Pflicht. Ohne Wert wird abgelehnt statt still auf 0 gesetzt.
+    optional double qty = 2;
+}
+
+// Jeder Artikel wird fuer sich geschrieben: scheitert einer, bleiben die
+// anderen gueltig. Der Aufruf setzt absolute Mengen und ist wiederholbar.
+// Nicht fuer Sonepar- und EP-Artikel: deren Bestand steht in eigenen Feldern
+// (USER_BestandSonepar, USER_BestandEP), hier wird das nicht geprueft.
+message UpdateSupplierStocksRequest {
+    int32 mandant = 1;
+    repeated UpdateSupplierStockItem items = 2; // 1-500, jede Artikelnummer nur einmal
+    string by_user = 3;
+    bool debug = 4;
+}
+
+enum SupplierStockStatus {
+    SUPPLIER_STOCK_STATUS_UNSPECIFIED = 0;
+    SUPPLIER_STOCK_STATUS_UPDATED = 1;
+    SUPPLIER_STOCK_STATUS_NOT_FOUND = 2; // Artikel gibt es nicht, nichts geschrieben
+    SUPPLIER_STOCK_STATUS_FAILED = 3; // SQL-Fehler, Artikel unveraendert, siehe error
+}
+
+message UpdateSupplierStockResult {
+    string artikelnummer = 1;
+    SupplierStockStatus status = 2;
+    string error = 3;
+    double verfuegbar_zulieferer = 4; // Shop-Bestand (LBSysStock) nach dem Aufruf
+}
+
+// Wurde kein einziger Artikel geschrieben, antwortet der RPC mit einem Fehler:
+// not_found, wenn es keinen der Artikel gibt, sonst failed_precondition.
+message UpdateSupplierStocksResponse {
+    bool is_success = 1; // true nur, wenn alle Artikel geschrieben wurden
+    repeated UpdateSupplierStockResult results = 2; // Reihenfolge wie items
+    repeated string queries = 3;
 }
